@@ -144,6 +144,39 @@ def ajustar_cantidad(symbol, cantidad_bruta):
     except:
         return cantidad_bruta
 
+def vender_posicion(symbol):
+    """Vende una posición. Si vale menos que el mínimo de Binance (NOTIONAL),
+    la marca como polvo, la quita de positions y no truena el resto."""
+    info = positions[symbol]
+    curr = float(client.get_symbol_ticker(symbol=symbol)['price'])
+    # Saldo real disponible (puede ser menor que info['qty'] por comisiones)
+    asset = symbol[:-4] if symbol.endswith('USDT') else symbol
+    try:
+        free = float(client.get_asset_balance(asset=asset)['free'])
+    except Exception:
+        free = info['qty']
+    qty = ajustar_cantidad(symbol, min(info['qty'], free))
+    # Filtro NOTIONAL: valor mínimo de la orden en USDT
+    try:
+        sinfo = client.get_symbol_info(symbol)
+        nf = [f for f in sinfo['filters'] if f['filterType'] in ('NOTIONAL','MIN_NOTIONAL')][0]
+        min_notional = float(nf.get('minNotional', 5))
+    except Exception:
+        min_notional = 5.0
+    valor = qty * curr
+    if qty <= 0 or valor < min_notional:
+        del positions[symbol]
+        guardar_todo()
+        return f"🧹 {symbol}: polvo de {valor:.2f} USDT (mínimo {min_notional:.0f}), no se puede vender. Posición cerrada en el bot."
+    client.order_market_sell(symbol=symbol, quantity=qty)
+    gan = (curr - info['price']) / info['price'] * 100
+    gan_usdt = (curr - info['price']) * qty
+    historial_trades.append({"par": symbol, "tipo": "MANUAL", "ganancia_pct": round(gan,2), "ganancia_usdt": round(gan_usdt,4), "fecha": datetime.now().strftime("%Y-%m-%d %H:%M")})
+    del positions[symbol]
+    guardar_todo()
+    return f"✅ Vendido {symbol} con {gan:.2f}% ({gan_usdt:+.4f} USDT)"
+
+
 def ejecutar_compra_autonoma(symbol):
     try:
         balance = client.get_account()
@@ -190,25 +223,17 @@ def check_ganancias():
                 # 1. STOPLOSS -2%
                 if ganancia_pct <= -STOPLOSS_PCT:
                     try:
-                        qty_ajustada = ajustar_cantidad(symbol, info['qty'])
-                        client.order_market_sell(symbol=symbol, quantity=qty_ajustada)
+                        msg = vender_posicion(symbol)
                         bot.send_message(MY_CHAT_ID, f"🛑 STOPLOSS -2% en {symbol}\nVendido en {curr_price}")
-                        historial_trades.append({"par": symbol, "tipo": "SL", "ganancia_pct": round(ganancia_pct*100,2), "ganancia_usdt": round((curr_price - info['price'])*info['qty'],4), "fecha": datetime.now().strftime("%Y-%m-%d %H:%M")})
-                        del positions[symbol]
-                        guardar_todo()
                     except Exception as e:
                         print(f"Error SL {symbol}: {e}")
 
                 # 2. V3.8 AUTO-SELL 0.8% despues de 2 horas
                 elif ganancia_pct >= AUTO_SELL_PCT and horas >= 2:
                     try:
-                        qty_ajustada = ajustar_cantidad(symbol, info['qty'])
-                        client.order_market_sell(symbol=symbol, quantity=qty_ajustada)
+                        msg = vender_posicion(symbol)
                         gan_usdt = (curr_price - info['price'])*info['qty']
                         bot.send_message(MY_CHAT_ID, f"⚡ AUTO-VENTA SCALPER en {symbol}\n+{ganancia_pct*100:.2f}% (+{gan_usdt:.4f} USDT) despues de {horas:.1f}h\nAsegurando profit!")
-                        historial_trades.append({"par": symbol, "tipo": "SCALP_0.8", "ganancia_pct": round(ganancia_pct*100,2), "ganancia_usdt": round(gan_usdt,4), "fecha": datetime.now().strftime("%Y-%m-%d %H:%M")})
-                        del positions[symbol]
-                        guardar_todo()
                     except Exception as e:
                         print(f"Error auto-sell {symbol}: {e}")
 
@@ -287,23 +312,14 @@ def forzar(m):
         
 @bot.message_handler(commands=['retirar'])
 def retirar(m):
-    try:
-        if not positions:
-            bot.reply_to(m, "No hay posiciones")
-            return
-        for symbol in list(positions.keys()):
-            info = positions[symbol]
-            qty_ajustada = ajustar_cantidad(symbol, info['qty'])
-            client.order_market_sell(symbol=symbol, quantity=qty_ajustada)
-            curr = float(client.get_symbol_ticker(symbol=symbol)['price'])
-            gan = (curr - info['price'])/info['price']*100
-            gan_usdt = (curr - info['price'])*info['qty']
-            historial_trades.append({"par": symbol, "tipo": "MANUAL", "ganancia_pct": round(gan,2), "ganancia_usdt": round(gan_usdt,4), "fecha": datetime.now().strftime("%Y-%m-%d %H:%M")})
-            bot.reply_to(m, f"✅ Vendido {symbol} con {gan:.2f}% (+{gan_usdt:.4f} USDT)")
-            del positions[symbol]
-        guardar_todo()
-    except Exception as e:
-        bot.reply_to(m, f"Error retirar: {e}")
+    if not positions:
+        bot.reply_to(m, "No hay posiciones")
+        return
+    for symbol in list(positions.keys()):
+        try:
+            bot.reply_to(m, vender_posicion(symbol))
+        except Exception as e:
+            bot.reply_to(m, f"Error retirar {symbol}: {e}")
 
 @bot.message_handler(commands=['dejar'])
 def dejar(m): bot.reply_to(m, "👌 Dejando correr la ganancia")
