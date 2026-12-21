@@ -11,13 +11,15 @@ from binance.client import Client
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 API_KEY = os.getenv("BINANCE_TESTNET_API_KEY")
 API_SECRET = os.getenv("BINANCE_TESTNET_API_SECRET")
-PROXY = os.getenv("PROXY_URL") or "http://uoguvsaz:on13dk1xsk1q@45.38.107.97:6014"
+PROXY = os.getenv("PROXY_URL")
 MY_CHAT_ID = 8132255561
 
 app = Flask(__name__)
 bot = telebot.TeleBot(BOT_TOKEN, threaded=False)
-proxies = {"http": PROXY, "https": PROXY}
-client = Client(API_KEY, API_SECRET, testnet=True, requests_params={"proxies": proxies, "timeout": 30})
+requests_params = {"timeout": 30}
+if PROXY:
+    requests_params["proxies"] = {"http": PROXY, "https": PROXY}
+client = Client(API_KEY, API_SECRET, testnet=True, requests_params=requests_params)
 client.API_URL = 'https://testnet.binance.vision/api'
 
 AUTO = False
