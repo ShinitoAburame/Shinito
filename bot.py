@@ -443,6 +443,7 @@ def arranque_automatico():
     global AUTO, last_trade
     try:
         account = client.get_account()
+        candidatas = []
         for bal in account['balances']:
             asset, free = bal['asset'], float(bal['free'])
             if asset == 'USDT' or free <= 0: continue
@@ -451,9 +452,11 @@ def arranque_automatico():
             try:
                 curr = float(client.get_symbol_ticker(symbol=symbol)['price'])
                 if free * curr >= 10:
-                    positions[symbol] = {'price': curr, 'qty': free, 'time': time.time()}
+                    candidatas.append((free * curr, symbol, curr, free))
             except Exception:
                 continue
+        for valor, symbol, curr, free in sorted(candidatas, reverse=True)[:10]:
+            positions[symbol] = {'price': curr, 'qty': free, 'time': time.time()}
         AUTO = True
         last_trade = time.time() - 900
         guardar_todo()
