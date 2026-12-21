@@ -438,6 +438,30 @@ def recuperar(m):
     except Exception as e:
         bot.reply_to(m, f"Error recuperar: {e}")
 
+def arranque_automatico():
+    """Al iniciar: recupera posiciones >10 USDT y prende AUTO solo."""
+    global AUTO, last_trade
+    try:
+        account = client.get_account()
+        for bal in account['balances']:
+            asset, free = bal['asset'], float(bal['free'])
+            if asset == 'USDT' or free <= 0: continue
+            symbol = asset + 'USDT'
+            if symbol in positions: continue
+            try:
+                curr = float(client.get_symbol_ticker(symbol=symbol)['price'])
+                if free * curr >= 10:
+                    positions[symbol] = {'price': curr, 'qty': free, 'time': time.time()}
+            except Exception:
+                continue
+        AUTO = True
+        last_trade = time.time() - 900
+        guardar_todo()
+        bot.send_message(MY_CHAT_ID, f"🚀 Shinito reinició en AUTO solo. Posiciones recuperadas: {len(positions)}")
+    except Exception as e:
+        print(f"Error arranque automatico: {e}")
+
+
 def run_bot():
     while True:
         try:
@@ -452,6 +476,7 @@ def run_bot():
 if __name__ == "__main__":
     cargar_todo()
     configurar_menu()
+    arranque_automatico()
     threading.Thread(target=auto_loop, daemon=True).start()
     threading.Thread(target=check_ganancias, daemon=True).start()
     threading.Thread(target=run_bot, daemon=True).start()
