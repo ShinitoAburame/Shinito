@@ -3,7 +3,7 @@ import os, threading, time, json
 from datetime import datetime
 from flask import Flask
 import telebot
-from telebot.types import BotCommand
+from telebot.types import BotCommand, InlineKeyboardMarkup, InlineKeyboardButton
 import binance.client
 binance.client.Client.ping = lambda self: {}
 from binance.client import Client
@@ -31,6 +31,7 @@ MONTO_MINIMO = 5.5
 last_trade = 0
 positions = {}
 historial_trades = []
+avisos = {}  # symbol -> ultimo aviso TP (cooldown 30 min)
 
 ESTADO_FILE = "estado.json"
 HISTORIAL_FILE = "historial.json"
@@ -76,6 +77,7 @@ def configurar_menu():
             BotCommand("estado", "Ver saldo y posiciones"),
             BotCommand("forzar", "Fuerza 1 compra ahora"),
             BotCommand("retirar", "Vende todo manual"),
+            BotCommand("vender", "Vende una: /vender FRAXUSDT"),
             BotCommand("dejar", "Deja correr ganancia"),
             BotCommand("historial", "Ver ultimas operaciones"),
             BotCommand("ganancias", "Resumen de profit"),
@@ -241,7 +243,12 @@ def check_ganancias():
 
                 # 3. AVISO 1.2% para que tu decidas
                 elif ganancia_pct >= TAKE_PROFIT_PCT:
-                    bot.send_message(MY_CHAT_ID, f"💰 ¡+{ganancia_pct*100:.2f}% en {symbol}!\nEntrada: {info['price']} -> Ahora: {curr_price}\nLleva {horas:.1f}h\n/retirar - Vendo\n/dejar - Dejo correr")
+                    if time.time() - avisos.get(symbol, 0) >= 1800:
+                        avisos[symbol] = time.time()
+                        kb = InlineKeyboardMarkup()
+                        kb.row(InlineKeyboardButton(f"💸 Vender {symbol}", callback_data=f"vender:{symbol}"),
+                               InlineKeyboardButton("👌 Dejar", callback_data=f"dejar:{symbol}"))
+                        bot.send_message(MY_CHAT_ID, f"💰 ¡+{ganancia_pct*100:.2f}% en {symbol}!\nEntrada: {info['price']} -> Ahora: {curr_price}\nLleva {horas:.1f}h", reply_markup=kb)
 
         except Exception as e:
             print(f"Check error: {e}")
@@ -322,6 +329,42 @@ def retirar(m):
             bot.reply_to(m, vender_posicion(symbol))
         except Exception as e:
             bot.reply_to(m, f"Error retirar {symbol}: {e}")
+
+
+@bot.message_handler(commands=['vender'])
+def vender_cmd(m):
+    partes = m.text.split()
+    if len(partes) < 2:
+        bot.reply_to(m, "Uso: /vender FRAXUSDT  (o /retirar para vender todo)")
+        return
+    symbol = partes[1].upper()
+    if not symbol.endswith('USDT'): symbol += 'USDT'
+    if symbol not in positions:
+        bot.reply_to(m, f"No tienes posición en {symbol}")
+        return
+    try:
+        bot.reply_to(m, vender_posicion(symbol))
+    except Exception as e:
+        bot.reply_to(m, f"Error vender {symbol}: {e}")
+
+@bot.callback_query_handler(func=lambda c: c.data.startswith(('vender:', 'dejar:')))
+def botones(c):
+    accion, symbol = c.data.split(':', 1)
+    if accion == 'dejar':
+        avisos[symbol] = time.time()
+        bot.answer_callback_query(c.id, f"Dejando correr {symbol}")
+        bot.send_message(MY_CHAT_ID, f"👌 {symbol} sigue corriendo. Te aviso en 30 min si sigue arriba.")
+        return
+    if symbol not in positions:
+        bot.answer_callback_query(c.id, "Esa posición ya no existe")
+        return
+    try:
+        msg = vender_posicion(symbol)
+        bot.answer_callback_query(c.id, "Vendido")
+        bot.send_message(MY_CHAT_ID, msg)
+    except Exception as e:
+        bot.answer_callback_query(c.id, "Error al vender")
+        bot.send_message(MY_CHAT_ID, f"Error vender {symbol}: {e}")
 
 @bot.message_handler(commands=['dejar'])
 def dejar(m): bot.reply_to(m, "👌 Dejando correr la ganancia")
