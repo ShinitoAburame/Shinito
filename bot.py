@@ -428,8 +428,10 @@ def recuperar(m):
                 if free == 0: continue
                 if symbol not in positions:
                     curr = float(client.get_symbol_ticker(symbol=symbol)['price'])
+                    if free * curr < 10:  # polvo / saldo de prueba de testnet
+                        continue
                     positions[symbol] = {'price': curr, 'qty': free, 'time': time.time()}
-                    msg += f"Recuperado: {symbol} x{free}\n"
+                    msg += f"Recuperado: {symbol} x{free} ({free*curr:.2f} USDT)\n"
             except: continue
         guardar_todo()
         bot.reply_to(m, msg + "\n✅ Recuperación completa.")
