@@ -446,7 +446,7 @@ def arranque_automatico():
         candidatas = []
         for bal in account['balances']:
             asset, free = bal['asset'], float(bal['free'])
-            if asset == 'USDT' or free <= 0: continue
+            if asset in ('USDT','USDC','TUSD','FDUSD','DAI','BUSD','USDP','SNXXB','XAUT','PAXG','WBTC') or free <= 0: continue
             symbol = asset + 'USDT'
             if symbol in positions: continue
             try:
