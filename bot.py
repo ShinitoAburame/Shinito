@@ -409,7 +409,8 @@ def ganancias(m):
         total = sum([t.get('ganancia_usdt',0) for t in historial_trades])
         b = client.get_asset_balance(asset='USDT')
         actual = float(b['free'])
-        msg = f"💰 GANANCIAS\nHoy: {total:.4f} USDT\nBalance actual: {actual:.2f} USDT\nTrades: {len(historial_trades)}"
+        hoy = sum(t.get('ganancia_usdt',0) for t in historial_trades if t.get('fecha','').startswith(datetime.now().strftime('%Y-%m-%d')))
+        msg = f"💰 GANANCIAS\nHoy: {hoy:.4f} USDT\nTotal historial: {total:.4f} USDT\nUSDT libre: {actual:.2f} (no incluye posiciones abiertas ni saldos recuperados)\nTrades: {len(historial_trades)}"
         bot.reply_to(m, msg)
     except Exception as e:
         bot.reply_to(m, f"Error ganancias: {e}")
